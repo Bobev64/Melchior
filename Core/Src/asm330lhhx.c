@@ -10,12 +10,22 @@ static void remap(ASM330LHHX_RawData_t *data);
 #define ASM330LHHX_REG_CTRL1_XL 0x10U
 #define ASM330LHHX_REG_CTRL2_G  0x11U
 #define ASM330LHHX_REG_CTRL3_C  0x12U
+#define ASM330LHHX_REG_CTRL4_C  0x13U
+#define ASM330LHHX_REG_CTRL9_XL 0x18U
 #define ASM330LHHX_REG_OUTX_L_G 0x22U
 #define ASM330LHHX_REG_OUTX_L_A 0x28U
 
 #define ASM330LHHX_CTRL3_C_BDU    0x40U
 #define ASM330LHHX_CTRL3_C_IF_INC 0x04U
 #define ASM330LHHX_CTRL3_C_SW_RESET 0x01U
+#define ASM330LHHX_CTRL1_XL_LPF2_XL_EN  0x02U
+#define ASM330LHHX_CTRL4_C_I2C_DISABLE  0x04U
+#define ASM330LHHX_CTRL4_C_LPF1_SEL_G   0x02U
+#define ASM330LHHX_CTRL9_XL_DEN_DEFAULT 0xE0U /* DEN_X/Y/Z reset values */
+#define ASM330LHHX_CTRL9_XL_I3C_DISABLE 0x02U
+
+/* Datasheet typical turn-on time is 35 ms; includes margin. */
+#define ASM330LHHX_TURN_ON_DELAY_MS 50U
 
 static bool valid_config(const ASM330LHHX_Config_t *config)
 {
@@ -146,14 +156,37 @@ HAL_StatusTypeDef ASM330LHHX_Init(ASM330LHHX_t *dev, const ASM330LHHX_Config_t *
 
     HAL_Delay(20U);
 
-    /* Enable block-data-update and register auto-increment for multi-byte reads. */
+    // Enable block-data-update and register auto-increment for multi-byte reads.
     status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL3_C,
                                       ASM330LHHX_CTRL3_C_BDU | ASM330LHHX_CTRL3_C_IF_INC);
     if (status != HAL_OK) {
         return status;
     }
 
-    status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL1_XL, ((uint8_t)dev->config.accel_odr | (uint8_t)dev->config.accel_fs));
+    // SPI only: disable I2C and I3C.
+    status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL4_C,
+                                      ASM330LHHX_CTRL4_C_I2C_DISABLE);
+    if (status != HAL_OK) {
+        return status;
+    }
+
+    status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL9_XL,
+                                      ASM330LHHX_CTRL9_XL_DEN_DEFAULT |
+                                      ASM330LHHX_CTRL9_XL_I3C_DISABLE);
+    if (status != HAL_OK) {
+        return status;
+    }
+
+    // Configure filters while both sensors are still powered down.
+    status = ASM330LHHX_LpfSet(dev);
+    if (status != HAL_OK) {
+        return status;
+    }
+
+    status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL1_XL,
+                                      (uint8_t)dev->config.accel_odr |
+                                      (uint8_t)dev->config.accel_fs |
+                                      ASM330LHHX_CTRL1_XL_LPF2_XL_EN);
     if (status != HAL_OK) {
         return status;
     }
@@ -162,6 +195,9 @@ HAL_StatusTypeDef ASM330LHHX_Init(ASM330LHHX_t *dev, const ASM330LHHX_Config_t *
     if (status != HAL_OK) {
         return status;
     }
+
+    // NOTE: Will cook you in case of temp power loss in flight. Should investigate later.
+    HAL_Delay(ASM330LHHX_TURN_ON_DELAY_MS);
 
     dev->accel_mg_per_lsb = ASM330LHHX_AccelSensitivityMg(dev->config.accel_fs);
     dev->gyro_mdps_per_lsb = ASM330LHHX_GyroSensitivityMdps(dev->config.gyro_fs);
@@ -285,6 +321,48 @@ HAL_StatusTypeDef ASM330LHHX_ReadGyroMdps(ASM330LHHX_t *dev, ASM330LHHX_FloatDat
     return HAL_OK;
 }
 
+HAL_StatusTypeDef ASM330LHHX_LpfSet(ASM330LHHX_t *dev){
+    // TODO: Should add LPF settings as passable arguments
+    // if you want asm330lhhx code to function as a library
+
+    // ODR/20, or 333Hz @ 6667Hz ODR
+    // Also needs LPF2_XL_EN in CTRL1_XL, which Init sets
+    uint8_t xl_lpf_settings = 0x40U;
+
+    HAL_StatusTypeDef status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL8_XL, xl_lpf_settings);
+    if (status != HAL_OK){
+        return status;
+    }
+
+
+    uint8_t gyr_lpf_settings = 0x03U; // Bandwidth ends up being 470Hz
+    
+    status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL6_C, gyr_lpf_settings);
+    if (status != HAL_OK){
+        return status;
+    }
+
+    // Enable gyro LPF1, preserving the other CTRL4_C bits
+    uint8_t ctrl4 = 0U;
+    status = ASM330LHHX_ReadRegister(dev, ASM330LHHX_REG_CTRL4_C, &ctrl4, 1U);
+    if (status != HAL_OK){
+        return status;
+    }
+
+    status = ASM330LHHX_WriteRegister(dev, ASM330LHHX_REG_CTRL4_C,
+                                      ctrl4 | ASM330LHHX_CTRL4_C_LPF1_SEL_G);
+    if (status != HAL_OK){
+        return status;
+    }
+
+    return HAL_OK;
+}
+
+// TODO: Set saturation flag if true, will show sensor is clipping
+// May be smarter way to implement above feature too
+static int16_t negate_clamped(int16_t var){
+    return (var == INT16_MIN) ? INT16_MAX : (int16_t)-var;
+}
 
 static void remap(ASM330LHHX_RawData_t *data){
     
@@ -294,6 +372,6 @@ static void remap(ASM330LHHX_RawData_t *data){
 
     // NOTE: Change mappings depending on board
     data->x = y * 1;
-    data->y = x * -1;
+    data->y = negate_clamped(x);
     data->z = z * 1;
 }

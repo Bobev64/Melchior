@@ -66,10 +66,10 @@ TIM_HandleTypeDef htim2;
 /* USER CODE BEGIN PV */
 static ASM330LHHX_t asm330;
 static const ASM330LHHX_Config_t asm330_config = {
-		.accel_odr = ASM330LHHX_ODR_104,
-		.accel_fs = ASM330LHHX_XL_FS_2G,
-		.gyro_odr = ASM330LHHX_ODR_104,
-		.gyro_fs = ASM330LHHX_G_FS_1000DPS,
+		.accel_odr = ASM330LHHX_ODR_6667,
+		.accel_fs = ASM330LHHX_XL_FS_16G,
+		.gyro_odr = ASM330LHHX_ODR_6667,
+		.gyro_fs = ASM330LHHX_G_FS_2000DPS,
 		.spi_timeout_ms = 100U
 };
 
@@ -326,7 +326,7 @@ int main(void)
       printf("ASM330LHHX initialized\r\n");
     } else {
       printf("ASM330LHHX initialization failed, HAL status: %u\r\n",
-             (unsigned int)asm_status);
+             (unsigned int)asm_init_status);
     }
   } else {
     printf("ASM330LHHX not detected; check wiring and SPI configuration.\r\n");
@@ -356,15 +356,6 @@ int main(void)
       HAL_StatusTypeDef accel_status = ASM330LHHX_ReadAccelMg(&asm330, &accel);
       HAL_StatusTypeDef gyro_status = ASM330LHHX_ReadGyroMdps(&asm330, &gyro);
       if (accel_status == HAL_OK && gyro_status == HAL_OK) {
-        /* Application axis remap: X <- sensor Y, Y <- sensor X; Z unchanged.
-           This literal swap is a reflection, not a right-handed mounting rotation. */
-        // float sensor_accel_x = accel.x;
-        // accel.x = accel.y;
-        // accel.y = sensor_accel_x;
-        // float sensor_gyro_x = gyro.x;
-        // gyro.x = gyro.y;
-        // gyro.y = sensor_gyro_x;
-
         uint32_t now = HAL_GetTick();
         float dt = (now - attitude_tick) * 0.001f;
         float accel_norm_sq = accel.x * accel.x + accel.y * accel.y + accel.z * accel.z;

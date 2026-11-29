@@ -10,6 +10,8 @@ extern "C" {
 #include <stdbool.h>
 
 #define ASM330LHHX_WHO_AM_I_VALUE 0x6BU
+#define ASM330LHHX_REG_CTRL8_XL   0x17U
+#define ASM330LHHX_REG_CTRL6_C    0x15U
 
 typedef struct {
     int16_t x;
@@ -90,6 +92,7 @@ HAL_StatusTypeDef ASM330LHHX_ReadGyroRaw(ASM330LHHX_t *dev, ASM330LHHX_RawData_t
 HAL_StatusTypeDef ASM330LHHX_ReadGyroAccelRaw(ASM330LHHX_t *dev, ASM330LHHX_RawData_t *gyro, ASM330LHHX_RawData_t *accel);
 HAL_StatusTypeDef ASM330LHHX_ReadAccelMg(ASM330LHHX_t *dev, ASM330LHHX_FloatData_t *accel_mg);
 HAL_StatusTypeDef ASM330LHHX_ReadGyroMdps(ASM330LHHX_t *dev, ASM330LHHX_FloatData_t *gyro_mdps);
+HAL_StatusTypeDef ASM330LHHX_LpfSet(ASM330LHHX_t *dev);
 HAL_StatusTypeDef ASM330LHHX_ReadRegister(ASM330LHHX_t *dev, uint8_t reg, uint8_t *data, uint16_t len);
 HAL_StatusTypeDef ASM330LHHX_WriteRegister(ASM330LHHX_t *dev, uint8_t reg, uint8_t value);
 
